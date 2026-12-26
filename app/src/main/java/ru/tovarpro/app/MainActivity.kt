@@ -1,0 +1,198 @@
+package ru.tovarpro.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
+import java.util.Locale
+
+private val Bg = Color(0xFF10151D)
+private val Panel = Color(0xFF1B2532)
+private val Blue = Color(0xFF4D9EFF)
+private val Muted = Color(0xFF9BAABD)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { TovarTheme { TovarApp() } }
+    }
+}
+@Composable
+private fun TovarTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Blue, background = Bg, surface = Panel), content = content)
+}
+private data class Product(val id:Int, val name:String, val sku:String, val barcode:String, val unit:String,
+                           val qty:Int, val buy:Double, val sell:Double)
+
+@Composable
+private fun TovarApp() {
+    var page by remember { mutableStateOf("Главная") }
+    var products by remember { mutableStateOf(listOf(
+        Product(1,"Демонстрационный товар А","ART-001","460000000001","шт.",24,450.0,650.0),
+        Product(2,"Демонстрационный товар Б","ART-002","460000000002","упак.",12,120.0,190.0)
+    )) }
+    var showAdd by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val qty = products.sumOf { it.qty }
+    val cost = products.sumOf { it.qty * it.buy }
+    Scaffold(containerColor=Bg, bottomBar={
+        NavigationBar(containerColor=Panel) {
+            listOf("Главная","Товары","Операции","Отчёты","Ещё").forEach { item ->
+                NavigationBarItem(selected=page==item,onClick={page=item},
+                    icon={ Icon(when(item) {
+                        "Главная"->Icons.Default.Home; "Товары"->Icons.Default.Inventory2
+                        "Операции"->Icons.Default.SwapHoriz; "Отчёты"->Icons.Default.BarChart
+                        else->Icons.Default.Settings
+                    },contentDescription=item) },label={Text(item)})
+            }
+        }
+    }, floatingActionButton={
+        if(page=="Товары") FloatingActionButton(onClick={showAdd=true},containerColor=Blue) {
+            Icon(Icons.Default.Add,contentDescription="Добавить товар")
+        }
+    }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("ТОВАР PRO",fontSize=24.sp,fontWeight=FontWeight.Bold,color=Color.White)
+                    Text("МОЙ СКЛАД",fontSize=11.sp,color=Muted)
+                }
+                IconButton(onClick={page="Товары"}) { Icon(Icons.Default.QrCodeScanner,null,tint=Blue) }
+            }
+            Spacer(Modifier.height(18.dp))
+            when(page) {
+                "Главная" -> {
+                    Text("Обзор склада",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Metric("Позиций",products.size.toString(),Modifier.weight(1f))
+                        Metric("Единиц",qty.toString(),Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Metric("Закупочная стоимость остатков",money(cost),Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(18.dp))
+                    Text("Быстрые действия",fontWeight=FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        Quick("Товары",Modifier.weight(1f)){page="Товары"}
+                        Quick("Операции",Modifier.weight(1f)){page="Операции"}
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Card(colors=CardDefaults.cardColors(containerColor=Panel)) {
+                        Text("Первый прототип интерфейса. Следующий этап — постоянная база данных и проведение операций.",
+                            Modifier.padding(14.dp),color=Muted,fontSize=12.sp)
+                    }
+                }
+                "Товары" -> {
+                    OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),
+                        placeholder={Text("Название, артикул или штрихкод")},
+                        leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true)
+                    Spacer(Modifier.height(10.dp))
+                    val filtered=products.filter { it.name.contains(search,true)||it.sku.contains(search,true)||it.barcode.contains(search) }
+                    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        items(filtered,key={it.id}) { p ->
+                            Card(colors=CardDefaults.cardColors(containerColor=Panel)) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Inventory2,null,tint=Blue,modifier=Modifier.size(36.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(p.name,fontWeight=FontWeight.SemiBold)
+                                        Text("${p.sku} · ${p.qty} ${p.unit}",color=Muted,fontSize=12.sp)
+                                        Text("Закупка ${money(p.buy)} · Продажа ${money(p.sell)}",color=Muted,fontSize=11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "Операции" -> {
+                    Text("Операции",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                    listOf("Приход товара","Продажа","Инвентаризация").forEach {
+                        Card(Modifier.fillMaxWidth().padding(top=9.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                            Text(it,Modifier.padding(16.dp),fontWeight=FontWeight.Medium)
+                        }
+                    }
+                    Text("Формы проведения операций будут добавлены следующим этапом.",Modifier.padding(top=12.dp),color=Muted,fontSize=12.sp)
+                }
+                "Отчёты" -> {
+                    Text("Отчёты",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                    Metric("Позиций товаров",products.size.toString(),Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp)); Metric("Остаток, единиц",qty.toString(),Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp)); Metric("Закупочная стоимость",money(cost),Modifier.fillMaxWidth())
+                }
+                else -> {
+                    Text("Настройки",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
+                    listOf("Один склад","Один пользователь","Рубли","Только целые количества",
+                        "Единицы: шт., кг, л, м, упаковки","Тёмная тема","Локальная работа",
+                        "Синхронизация — в будущей версии").forEach {
+                        Card(Modifier.fillMaxWidth().padding(top=8.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                            Text(it,Modifier.padding(13.dp),fontSize=13.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if(showAdd) AddProductDialog(onDismiss={showAdd=false},onSave={name,sku,barcode,unit,q,b,s ->
+        products=products+Product((products.maxOfOrNull{it.id}?:0)+1,name,sku,barcode,unit,q,b,s)
+        showAdd=false
+    })
+}
+@Composable private fun Metric(label:String,value:String,modifier:Modifier=Modifier) {
+    Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(14.dp)) { Text(label,color=Muted,fontSize=12.sp); Spacer(Modifier.height(6.dp)); Text(value,fontSize=22.sp,fontWeight=FontWeight.Bold) }
+    }
+}
+@Composable private fun Quick(label:String,modifier:Modifier,onClick:()->Unit) {
+    Card(modifier.clickable(onClick=onClick),colors=CardDefaults.cardColors(containerColor=Panel)) {
+        Text(label,Modifier.fillMaxWidth().padding(18.dp),fontWeight=FontWeight.SemiBold)
+    }
+}
+@Composable private fun AddProductDialog(onDismiss:()->Unit,onSave:(String,String,String,String,Int,Double,Double)->Unit) {
+    var name by remember{mutableStateOf("")}; var sku by remember{mutableStateOf("")}
+    var barcode by remember{mutableStateOf("")}; var unit by remember{mutableStateOf("шт.")}
+    var qty by remember{mutableStateOf("0")}; var buy by remember{mutableStateOf("0")}
+    var sell by remember{mutableStateOf("0")}; var error by remember{mutableStateOf("")}
+    AlertDialog(onDismissRequest=onDismiss,title={Text("Новый товар")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(name,{name=it},label={Text("Название *")},singleLine=true)
+            OutlinedTextField(sku,{sku=it},label={Text("Артикул")},singleLine=true)
+            OutlinedTextField(barcode,{barcode=it},label={Text("Штрихкод")},singleLine=true)
+            var expanded by remember{mutableStateOf(false)}
+            ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}) {
+                OutlinedTextField(unit,{},readOnly=true,label={Text("Единица измерения")},modifier=Modifier.menuAnchor().fillMaxWidth())
+                ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+                    listOf("шт.","кг","л","м","упак.").forEach { DropdownMenuItem(text={Text(it)},onClick={unit=it;expanded=false}) }
+                }
+            }
+            OutlinedTextField(qty,{qty=it.filter(Char::isDigit)},label={Text("Начальный остаток")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            OutlinedTextField(buy,{buy=it.replace(',','.')},label={Text("Закупочная цена, ₽")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            OutlinedTextField(sell,{sell=it.replace(',','.')},label={Text("Цена продажи, ₽")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+        }
+    },confirmButton={TextButton(onClick={
+        val q=qty.toIntOrNull(); val b=buy.toDoubleOrNull(); val s=sell.toDoubleOrNull()
+        if(name.isBlank()) error="Укажи название товара"
+        else if(q==null||b==null||s==null||b<0||s<0) error="Проверь количество и цены"
+        else onSave(name.trim(),sku.trim(),barcode.trim(),unit,q,b,s)
+    }){Text("Сохранить")}},dismissButton={TextButton(onClick=onDismiss){Text("Отмена")}})
+}
+private fun money(v:Double)=NumberFormat.getNumberInstance(Locale("ru","RU")).format(v)+" ₽"
