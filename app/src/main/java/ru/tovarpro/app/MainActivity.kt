@@ -45,12 +45,39 @@ private val Muted = Color(0xFF9BAABD)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { TovarTheme { TovarApp() } }
+        val prefs = getSharedPreferences("tovar_pro_settings", MODE_PRIVATE)
+        setContent {
+            var dark by remember { mutableStateOf(prefs.getBoolean("darkTheme", true)) }
+            var packages by remember { mutableStateOf(prefs.getBoolean("packagesEnabled", true)) }
+            TovarTheme(dark) {
+                TovarApp(
+                    darkTheme = dark,
+                    packagesEnabled = packages,
+                    onDarkThemeChange = {
+                        dark = it
+                        prefs.edit().putBoolean("darkTheme", it).apply()
+                    },
+                    onPackagesChange = {
+                        packages = it
+                        prefs.edit().putBoolean("packagesEnabled", it).apply()
+                    }
+                )
+            }
+        }
     }
 }
 @Composable
-private fun TovarTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = Blue, background = Bg, surface = Panel), content = content)
+private fun TovarTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val colors = if (dark) {
+        darkColorScheme(primary = Blue, background = Bg, surface = Panel)
+    } else {
+        lightColorScheme(
+            primary = Color(0xFF1769AA),
+            background = Color(0xFFF2F5F9),
+            surface = Color.White
+        )
+    }
+    MaterialTheme(colorScheme = colors, content = content)
 }
 private data class Product(val id:Int, val name:String, val sku:String, val barcode:String, val unit:String,
                            val qty:Int, val buy:Double, val sell:Double, val photoPath:String? = null)
@@ -92,7 +119,12 @@ private fun savePhoto(c:Context,b:Bitmap):String? = try {
 } catch (_:Exception) { null }
 
 @Composable
-private fun TovarApp() {
+private fun TovarApp(
+    darkTheme: Boolean,
+    packagesEnabled: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
+    onPackagesChange: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     var page by remember { mutableStateOf("Главная") }
     var products by remember { mutableStateOf(loadProducts(context).ifEmpty { listOf(
@@ -125,8 +157,8 @@ private fun TovarApp() {
     var search by remember { mutableStateOf("") }
     val qty = products.sumOf { it.qty }
     val cost = products.sumOf { it.qty * it.buy }
-    Scaffold(containerColor=Bg, bottomBar={
-        NavigationBar(containerColor=Panel) {
+    Scaffold(containerColor=MaterialTheme.colorScheme.background, bottomBar={
+        NavigationBar(containerColor=MaterialTheme.colorScheme.surface) {
             listOf("Главная","Товары","Операции","Отчёты","Ещё").forEach { item ->
                 NavigationBarItem(selected=page==item,onClick={page=item},
                     icon={ Icon(when(item) {
@@ -144,7 +176,7 @@ private fun TovarApp() {
         Column(Modifier.fillMaxSize().padding(pad).padding(16.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("ТОВАР PRO",fontSize=24.sp,fontWeight=FontWeight.Bold,color=Color.White)
+                    Text("ТОВАР PRO",fontSize=24.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onBackground)
                     Text("МОЙ СКЛАД",fontSize=11.sp,color=Muted)
                 }
                 IconButton(onClick={page="Товары"}) { Icon(Icons.Default.QrCodeScanner,null,tint=Blue) }
@@ -168,7 +200,7 @@ private fun TovarApp() {
                         Quick("Операции",Modifier.weight(1f)){page="Операции"}
                     }
                     Spacer(Modifier.height(18.dp))
-                    Card(colors=CardDefaults.cardColors(containerColor=Panel)) {
+                    Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
                         Text("Первый прототип интерфейса. Следующий этап — постоянная база данных и проведение операций.",
                             Modifier.padding(14.dp),color=Muted,fontSize=12.sp)
                     }
@@ -181,7 +213,7 @@ private fun TovarApp() {
                     val filtered=products.filter { it.name.contains(search,true)||it.sku.contains(search,true)||it.barcode.contains(search) }
                     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         items(filtered,key={it.id}) { p ->
-                            Card(Modifier.clickable { photoTarget=p.id },colors=CardDefaults.cardColors(containerColor=Panel)) {
+                            Card(Modifier.clickable { photoTarget=p.id },colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                                     if (p.photoPath != null && File(p.photoPath).exists()) {
                                         AsyncImage(File(p.photoPath), "Фото товара", Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), contentScale=ContentScale.Crop)
@@ -200,7 +232,7 @@ private fun TovarApp() {
                 "Операции" -> {
                     Text("Операции",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
                     listOf("Приход товара","Продажа","Инвентаризация").forEach {
-                        Card(Modifier.fillMaxWidth().padding(top=9.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                        Card(Modifier.fillMaxWidth().padding(top=9.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
                             Text(it,Modifier.padding(16.dp),fontWeight=FontWeight.Medium)
                         }
                     }
@@ -214,10 +246,50 @@ private fun TovarApp() {
                 }
                 else -> {
                     Text("Настройки",fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-                    listOf("Один склад","Один пользователь","Рубли","Только целые количества",
-                        "Единицы: шт., кг, л, м, упаковки","Тёмная тема","Локальная работа",
-                        "Синхронизация — в будущей версии").forEach {
-                        Card(Modifier.fillMaxWidth().padding(top=8.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+                    Card(
+                        Modifier.fillMaxWidth().padding(top=10.dp),
+                        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment=Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Тёмная тема", fontWeight=FontWeight.Medium)
+                                Text("Светлое или тёмное оформление", color=Muted, fontSize=12.sp)
+                            }
+                            Switch(checked=darkTheme, onCheckedChange=onDarkThemeChange)
+                        }
+                    }
+                    Card(
+                        Modifier.fillMaxWidth().padding(top=8.dp),
+                        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment=Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Единица «упаковка»", fontWeight=FontWeight.Medium)
+                                Text("Показывать упаковки при добавлении товара", color=Muted, fontSize=12.sp)
+                            }
+                            Switch(checked=packagesEnabled, onCheckedChange=onPackagesChange)
+                        }
+                    }
+                    listOf(
+                        "Один склад",
+                        "Один пользователь",
+                        "Рубли",
+                        "Только целые количества",
+                        "Локальная работа без интернета",
+                        "Резервное копирование — в разработке",
+                        "Уведомления об остатках — в разработке",
+                        "Синхронизация — в будущей версии"
+                    ).forEach {
+                        Card(
+                            Modifier.fillMaxWidth().padding(top=8.dp),
+                            colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)
+                        ) {
                             Text(it,Modifier.padding(13.dp),fontSize=13.sp)
                         }
                     }
@@ -227,6 +299,7 @@ private fun TovarApp() {
     }
     if(showAdd) AddProductDialog(
         photoPath=newPhoto,
+        packagesEnabled=packagesEnabled,
         onGallery={gallery.launch("image/*")},
         onCamera={camera.launch(null)},
         onDismiss={showAdd=false},
@@ -249,17 +322,25 @@ private fun TovarApp() {
     )
 }
 @Composable private fun Metric(label:String,value:String,modifier:Modifier=Modifier) {
-    Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(15.dp)) {
+    Card(modifier,colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),shape=RoundedCornerShape(15.dp)) {
         Column(Modifier.padding(14.dp)) { Text(label,color=Muted,fontSize=12.sp); Spacer(Modifier.height(6.dp)); Text(value,fontSize=22.sp,fontWeight=FontWeight.Bold) }
     }
 }
 @Composable private fun Quick(label:String,modifier:Modifier,onClick:()->Unit) {
-    Card(modifier.clickable(onClick=onClick),colors=CardDefaults.cardColors(containerColor=Panel)) {
+    Card(modifier.clickable(onClick=onClick),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
         Text(label,Modifier.fillMaxWidth().padding(18.dp),fontWeight=FontWeight.SemiBold)
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun AddProductDialog(photoPath:String?,onGallery:()->Unit,onCamera:()->Unit,onDismiss:()->Unit,onSave:(String,String,String,String,Int,Double,Double)->Unit) {
+@Composable
+private fun AddProductDialog(
+    photoPath:String?,
+    packagesEnabled:Boolean,
+    onGallery:()->Unit,
+    onCamera:()->Unit,
+    onDismiss:()->Unit,
+    onSave:(String,String,String,String,Int,Double,Double)->Unit
+) {
     var name by remember{mutableStateOf("")}; var sku by remember{mutableStateOf("")}
     var barcode by remember{mutableStateOf("")}; var unit by remember{mutableStateOf("шт.")}
     var qty by remember{mutableStateOf("0")}; var buy by remember{mutableStateOf("0")}
@@ -278,7 +359,8 @@ private fun TovarApp() {
             ExposedDropdownMenuBox(expanded=expanded,onExpandedChange={expanded=!expanded}) {
                 OutlinedTextField(unit,{},readOnly=true,label={Text("Единица измерения")},modifier=Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
-                    listOf("шт.","кг","л","м","упак.").forEach { DropdownMenuItem(text={Text(it)},onClick={unit=it;expanded=false}) }
+                    (listOf("шт.","кг","л","м") + if(packagesEnabled) listOf("упак.") else emptyList())
+                        .forEach { DropdownMenuItem(text={Text(it)},onClick={unit=it;expanded=false}) }
                 }
             }
             OutlinedTextField(qty,{qty=it.filter(Char::isDigit)},label={Text("Начальный остаток")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
