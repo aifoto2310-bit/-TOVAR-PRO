@@ -1,6 +1,19 @@
 package ru.tovarpro.app
 
 import android.os.Bundle
+import android.graphics.Bitmap
+import android.net.Uri
+import android.content.Context
+import java.io.File
+import java.io.FileOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -40,15 +53,74 @@ private fun TovarTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Blue, background = Bg, surface = Panel), content = content)
 }
 private data class Product(val id:Int, val name:String, val sku:String, val barcode:String, val unit:String,
-                           val qty:Int, val buy:Double, val sell:Double)
+                           val qty:Int, val buy:Double, val sell:Double, val photoPath:String? = null)
+
+private fun loadProducts(c:Context):List<Product> {
+    return try {
+    val raw=c.getSharedPreferences("tovar_pro",0).getString("products",null) ?: return emptyList()
+    val a=JSONArray(raw)
+    (0 until a.length()).map { i ->
+        val o=a.getJSONObject(i)
+        Product(o.getInt("id"),o.getString("name"),o.optString("sku"),o.optString("barcode"),
+            o.getString("unit"),o.getInt("qty"),o.getDouble("buy"),o.getDouble("sell"),
+            o.optString("photo").takeIf { it.isNotBlank() })
+    }
+    } catch (_:Exception) { emptyList() }
+}
+
+private fun saveProducts(c:Context, ps:List<Product>) {
+    val a=JSONArray()
+    ps.forEach { p -> a.put(JSONObject().apply {
+        put("id",p.id); put("name",p.name); put("sku",p.sku); put("barcode",p.barcode)
+        put("unit",p.unit); put("qty",p.qty); put("buy",p.buy); put("sell",p.sell)
+        put("photo",p.photoPath ?: "")
+    }) }
+    c.getSharedPreferences("tovar_pro",0).edit().putString("products",a.toString()).apply()
+}
+private fun copyPhoto(c:Context,u:Uri):String? {
+    return try {
+        val f=File(c.filesDir,"photo_${System.currentTimeMillis()}.jpg")
+        val input=c.contentResolver.openInputStream(u) ?: return null
+        input.use { stream -> f.outputStream().use { stream.copyTo(it) } }
+        f.absolutePath
+    } catch (_:Exception) { null }
+}
+private fun savePhoto(c:Context,b:Bitmap):String? = try {
+    val f=File(c.filesDir,"photo_${System.currentTimeMillis()}.jpg")
+    FileOutputStream(f).use { b.compress(Bitmap.CompressFormat.JPEG,90,it) }
+    f.absolutePath
+} catch (_:Exception) { null }
 
 @Composable
 private fun TovarApp() {
+    val context = LocalContext.current
     var page by remember { mutableStateOf("Главная") }
-    var products by remember { mutableStateOf(listOf(
+    var products by remember { mutableStateOf(loadProducts(context).ifEmpty { listOf(
         Product(1,"Демонстрационный товар А","ART-001","460000000001","шт.",24,450.0,650.0),
         Product(2,"Демонстрационный товар Б","ART-002","460000000002","упак.",12,120.0,190.0)
-    )) }
+    ) }) }
+    var newPhoto by remember { mutableStateOf<String?>(null) }
+    var photoTarget by remember { mutableStateOf<Int?>(null) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val path=copyPhoto(context,uri)
+            if (path != null) {
+                val target=photoTarget
+                if (target == null) newPhoto=path
+                else { products=products.map { if(it.id==target) it.copy(photoPath=path) else it }; saveProducts(context,products); photoTarget=null }
+            }
+        }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val path=savePhoto(context,bitmap)
+            if (path != null) {
+                val target=photoTarget
+                if (target == null) newPhoto=path
+                else { products=products.map { if(it.id==target) it.copy(photoPath=path) else it }; saveProducts(context,products); photoTarget=null }
+            }
+        }
+    }
     var showAdd by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
     val qty = products.sumOf { it.qty }
@@ -109,9 +181,11 @@ private fun TovarApp() {
                     val filtered=products.filter { it.name.contains(search,true)||it.sku.contains(search,true)||it.barcode.contains(search) }
                     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         items(filtered,key={it.id}) { p ->
-                            Card(colors=CardDefaults.cardColors(containerColor=Panel)) {
+                            Card(Modifier.clickable { photoTarget=p.id },colors=CardDefaults.cardColors(containerColor=Panel)) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Inventory2,null,tint=Blue,modifier=Modifier.size(36.dp))
+                                    if (p.photoPath != null && File(p.photoPath).exists()) {
+                                        AsyncImage(File(p.photoPath), "Фото товара", Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), contentScale=ContentScale.Crop)
+                                    } else Icon(Icons.Default.Inventory2,null,tint=Blue,modifier=Modifier.size(36.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(p.name,fontWeight=FontWeight.SemiBold)
@@ -151,10 +225,28 @@ private fun TovarApp() {
             }
         }
     }
-    if(showAdd) AddProductDialog(onDismiss={showAdd=false},onSave={name,sku,barcode,unit,q,b,s ->
-        products=products+Product((products.maxOfOrNull{it.id}?:0)+1,name,sku,barcode,unit,q,b,s)
-        showAdd=false
-    })
+    if(showAdd) AddProductDialog(
+        photoPath=newPhoto,
+        onGallery={gallery.launch("image/*")},
+        onCamera={camera.launch(null)},
+        onDismiss={showAdd=false},
+        onSave={name,sku,barcode,unit,q,b,s ->
+            products=products+Product((products.maxOfOrNull{it.id}?:0)+1,name,sku,barcode,unit,q,b,s,newPhoto)
+            saveProducts(context,products)
+            newPhoto=null
+            showAdd=false
+        }
+    )
+    if(photoTarget != null) AlertDialog(
+        onDismissRequest={photoTarget=null},
+        title={Text("Фото товара")},
+        text={Text("Выбери новое фото из галереи или сделай снимок камерой.")},
+        confirmButton={TextButton(onClick={gallery.launch("image/*")}){Text("Галерея")}},
+        dismissButton={Row {
+            TextButton(onClick={camera.launch(null)}){Text("Камера")}
+            TextButton(onClick={photoTarget=null}){Text("Закрыть")}
+        }}
+    )
 }
 @Composable private fun Metric(label:String,value:String,modifier:Modifier=Modifier) {
     Card(modifier,colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(15.dp)) {
@@ -167,13 +259,18 @@ private fun TovarApp() {
     }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun AddProductDialog(onDismiss:()->Unit,onSave:(String,String,String,String,Int,Double,Double)->Unit) {
+@Composable private fun AddProductDialog(photoPath:String?,onGallery:()->Unit,onCamera:()->Unit,onDismiss:()->Unit,onSave:(String,String,String,String,Int,Double,Double)->Unit) {
     var name by remember{mutableStateOf("")}; var sku by remember{mutableStateOf("")}
     var barcode by remember{mutableStateOf("")}; var unit by remember{mutableStateOf("шт.")}
     var qty by remember{mutableStateOf("0")}; var buy by remember{mutableStateOf("0")}
     var sell by remember{mutableStateOf("0")}; var error by remember{mutableStateOf("")}
     AlertDialog(onDismissRequest=onDismiss,title={Text("Новый товар")},text={
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            if(photoPath != null && File(photoPath).exists()) AsyncImage(File(photoPath),"Выбранное фото",Modifier.fillMaxWidth().height(120.dp),contentScale=ContentScale.Fit)
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick=onGallery,modifier=Modifier.weight(1f)){Text("Из галереи")}
+                OutlinedButton(onClick=onCamera,modifier=Modifier.weight(1f)){Text("Камера")}
+            }
             OutlinedTextField(name,{name=it},label={Text("Название *")},singleLine=true)
             OutlinedTextField(sku,{sku=it},label={Text("Артикул")},singleLine=true)
             OutlinedTextField(barcode,{barcode=it},label={Text("Штрихкод")},singleLine=true)
