@@ -166,6 +166,7 @@ private fun TovarApp() {
         Text(label,Modifier.fillMaxWidth().padding(18.dp),fontWeight=FontWeight.SemiBold)
     }
 }
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun AddProductDialog(onDismiss:()->Unit,onSave:(String,String,String,String,Int,Double,Double)->Unit) {
     var name by remember{mutableStateOf("")}; var sku by remember{mutableStateOf("")}
     var barcode by remember{mutableStateOf("")}; var unit by remember{mutableStateOf("шт.")}
